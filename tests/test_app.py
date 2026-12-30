@@ -56,14 +56,19 @@ def test_type_search_and_play(qtbot, window, backend):
     assert window.findChild(QObject, "nowPlaying").property("text") == "Numb"
 
 
-def test_on_screen_keyboard(qtbot, window, backend):
-    window.setProperty("typing", True)
-    qtbot.wait(100)
-    for key in ("key_h", "key_a", "key_l", "key_x", "key_erase", "key_o"):
-        click(window, key)
+def test_keyboard_only(qtbot, window, backend):
+    for letter in "linkin":
+        QTest.keyClick(window, letter)
+    QTest.keyClick(window, Qt.Key_Down)
+    QTest.keyClick(window, Qt.Key_Down)
+    QTest.keyClick(window, Qt.Key_Return)
+    assert backend.title == "Numb"
+    qtbot.waitUntil(lambda: backend.playing, timeout=5000)
+    QTest.keyClick(window, Qt.Key_Space)
+    assert not backend.playing and backend.query == "linkin"
+    for letter in "halo":  # typing starts a new search
+        QTest.keyClick(window, letter)
     assert backend.query == "halo" and titles(backend) == {"Halo"}
-    click(window, "key_hide")
-    assert not window.property("typing")
 
 
 def test_playing_pausing_and_the_end(qtbot, window, backend):

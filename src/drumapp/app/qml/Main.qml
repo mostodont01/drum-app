@@ -7,7 +7,6 @@ Window {
     id: win
     required property QtObject backend
     property bool kiosk: false
-    property bool typing: false
     readonly property color amber: "#e8a33d"
     readonly property color ink: "#f3efe6"
     readonly property color dim: "#a79f8f"
@@ -23,7 +22,7 @@ Window {
         const s = Math.max(0, Math.floor(ms / 1000))
         return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0")
     }
-    function choose(key) { typing = false; list.forceActiveFocus(); backend.play(key) }
+    function choose(key) { list.forceActiveFocus(); backend.play(key) }
 
     Shortcut { sequence: "Ctrl+F"; onActivated: { box.forceActiveFocus(); box.selectAll() } }
     Shortcut { sequence: "Escape"; onActivated: { box.clear(); box.forceActiveFocus() } }
@@ -48,18 +47,19 @@ Window {
                 color: win.ink; font.pixelSize: 30; clip: true
                 selectionColor: win.amber; selectedTextColor: "#171512"
                 focus: true
+                Keys.onDownPressed: if (list.count) { list.currentIndex = 0; list.forceActiveFocus() }
                 onTextChanged: { win.backend.search(text); list.positionViewAtBeginning() }
                 onAccepted: if (list.count) win.choose(win.backend.songs.data(win.backend.songs.index(0, 0), Qt.UserRole + 1))
                 Text { visible: !box.text; text: "Search a song, band or genre"; color: win.dim; font.pixelSize: 30 }
             }
-            TapHandler { onTapped: { box.forceActiveFocus(); win.typing = win.kiosk } }
+            TapHandler { onTapped: box.forceActiveFocus() }
             Key {
                 id: clear
                 objectName: "clear"
                 anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
                 implicitWidth: 56; implicitHeight: 56
                 visible: box.text; icon: "clear"; ink: win.dim
-                onTapped: { box.clear(); box.forceActiveFocus(); win.typing = win.kiosk }
+                onTapped: { box.clear(); box.forceActiveFocus() }
             }
         }
 
@@ -77,7 +77,21 @@ Window {
             clip: true
             model: win.backend.songs
             reuseItems: true
-            onMovementStarted: win.typing = false
+            keyNavigationEnabled: true
+            // Arrows pick, Enter plays, and any letter starts a new search (Space is play / pause).
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                    if (currentItem) win.choose(currentItem.key)
+                } else if (event.key === Qt.Key_Up && currentIndex <= 0) {
+                    box.forceActiveFocus()
+                } else if (event.key === Qt.Key_Backspace) {
+                    box.forceActiveFocus()
+                } else if (/^[^\s\x00-\x1f\x7f]$/.test(event.text) && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))) {
+                    box.text = event.text
+                    box.forceActiveFocus()
+                } else return
+                event.accepted = true
+            }
             delegate: Rectangle {
                 id: row
                 required property string key
@@ -90,6 +104,7 @@ Window {
                 readonly property bool current: key === win.backend.key
                 width: list.width; height: 76
                 color: tap.pressed ? "#2f2b24" : current ? "#26221b" : "transparent"
+                Rectangle { anchors.fill: parent; visible: row.ListView.isCurrentItem && list.activeFocus; color: "transparent"; border.width: 2; border.color: win.dim; radius: 6 }
                 Rectangle { visible: row.current; width: 6; height: parent.height; color: win.amber }
                 MouseArea { id: tap; anchors.fill: parent; onClicked: win.choose(row.key) }
                 RowLayout {
@@ -117,7 +132,7 @@ Window {
 
         Rectangle {     // player
             Layout.fillWidth: true
-            visible: win.backend.key !== "" && !win.typing
+            visible: win.backend.key !== ""
             implicitHeight: 176
             color: "#211e19"
             ColumnLayout {
@@ -158,14 +173,6 @@ Window {
             }
         }
 
-        Keyboard {
-            objectName: "keyboard"
-            Layout.fillWidth: true
-            visible: win.typing
-            onTyped: text => box.insert(box.cursorPosition, text)
-            onErased: if (box.cursorPosition) box.remove(box.cursorPosition - 1, box.cursorPosition)
-            onHidden: win.typing = false
-        }
     }
 
     Rectangle {

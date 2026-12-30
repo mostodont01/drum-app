@@ -12,8 +12,6 @@ Item {
         restart: "M4 4 H7 V20 H4 Z M20 4 V20 L8 12 Z",
         star: "M12 2 L15 9 L22 9.6 L16.6 14.3 L18.3 21.5 L12 17.6 L5.7 21.5 L7.4 14.3 L2 9.6 L9 9 Z",
         clear: "M5 3 L12 10 L19 3 L21 5 L14 12 L21 19 L19 21 L12 14 L5 21 L3 19 L10 12 L3 5 Z",
-        back: "M9 4 H22 V20 H9 L2 12 Z",
-        down: "M3 8 H21 L12 18 Z",
         volume: "M3 9 H8 L14 4 V20 L8 15 H3 Z M17 8 H19 V16 H17 Z",
         random: "M4 4 H20 V20 H4 Z M7 7 V10 H10 V7 Z M14 14 V17 H17 V14 Z M10.5 10.5 V13.5 H13.5 V10.5 Z"
     })
