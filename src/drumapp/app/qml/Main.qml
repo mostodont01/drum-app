@@ -22,10 +22,12 @@ Window {
         const s = Math.max(0, Math.floor(ms / 1000))
         return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0")
     }
+    function openTab(name) { box.clear(); backend.openTab(name); list.positionViewAtBeginning(); list.currentIndex = -1 }
     function choose(key) { list.forceActiveFocus(); backend.play(key) }
 
     Shortcut { sequence: "Ctrl+F"; onActivated: { box.forceActiveFocus(); box.selectAll() } }
     Shortcut { sequence: "Escape"; onActivated: { box.clear(); box.forceActiveFocus() } }
+    Shortcut { sequence: "Tab"; onActivated: win.backend.playRandom() }
     Shortcut { sequence: "Space"; enabled: !box.activeFocus; onActivated: win.backend.toggle() }
 
     ColumnLayout {
@@ -66,10 +68,28 @@ Window {
         RowLayout {
             Layout.fillWidth: true
             Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.bottomMargin: 8
-            Text { objectName: "heading"; Layout.fillWidth: true; text: win.backend.heading; color: win.dim; font.pixelSize: 20 }
-            Key { objectName: "random"; visible: list.count > 1; implicitWidth: 170; implicitHeight: 48; text: "Random song"; textSize: 20; onTapped: win.backend.playRandom() }
+            spacing: 10
+            Repeater {
+                model: [["all", "All songs"], ["favourites", "Favourites"], ["recent", "Recent"]]
+                Key {
+                    id: tab
+                    required property var modelData
+                    readonly property bool on: win.backend.tab === modelData[0] && !win.backend.query.trim()
+                    objectName: "tab_" + modelData[0]
+                    implicitWidth: 150; implicitHeight: 52
+                    text: modelData[1]; textSize: 20
+                    ink: on ? "#171512" : win.ink
+                    color: on ? win.amber : "#2b2822"
+                    onTapped: win.openTab(modelData[0])
+                }
+            }
+            Text { objectName: "heading"; Layout.fillWidth: true; Layout.leftMargin: 10; text: win.backend.heading; color: win.dim; font.pixelSize: 20; elide: Text.ElideRight }
+            Key { objectName: "random"; visible: list.count > 1; implicitWidth: 230; implicitHeight: 52; text: "Random song (Tab)"; textSize: 20; onTapped: win.backend.playRandom() }
         }
 
+        RowLayout {
+        Layout.fillWidth: true; Layout.fillHeight: true
+        spacing: 0
         ListView {
             id: list
             objectName: "songList"
@@ -84,6 +104,11 @@ Window {
                     if (currentItem) win.choose(currentItem.key)
                 } else if (event.key === Qt.Key_Up && currentIndex <= 0) {
                     box.forceActiveFocus()
+                } else if (event.key === Qt.Key_PageDown || event.key === Qt.Key_PageUp) {
+                    const page = Math.max(1, Math.floor(height / 76) - 1)
+                    currentIndex = Math.max(0, Math.min(count - 1, currentIndex + (event.key === Qt.Key_PageDown ? page : -page)))
+                } else if (event.key === Qt.Key_Home || event.key === Qt.Key_End) {
+                    currentIndex = event.key === Qt.Key_Home ? 0 : count - 1
                 } else if (event.key === Qt.Key_Backspace) {
                     box.forceActiveFocus()
                 } else if (/^[^\s\x00-\x1f\x7f]$/.test(event.text) && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))) {
@@ -125,9 +150,45 @@ Window {
                 anchors.centerIn: parent
                 visible: !list.count
                 horizontalAlignment: Text.AlignHCenter
-                text: win.backend.query.trim() ? "Nothing found. Try the band's name or fewer words." : "Copy songs here from the laptop with: drumapp sync"
+                text: win.backend.query.trim() ? "Nothing found. Try the band's name or fewer words."
+                    : win.backend.tab === "favourites" ? "Tap the star next to a song to keep it here."
+                    : win.backend.tab === "recent" ? "Songs you play show up here."
+                    : "Copy songs here from the laptop with: drumapp sync"
                 color: win.dim; font.pixelSize: 24
             }
+        }
+        Column {     // tap or slide along the letters to jump in the whole library
+            id: letters
+            objectName: "letters"
+            readonly property string all: "#ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            property string at: ""
+            visible: win.backend.tab === "all" && !win.backend.query.trim() && list.count > 30
+            Layout.fillHeight: true; Layout.preferredWidth: 56
+            Repeater {
+                model: letters.all.split("")
+                Text {
+                    required property string modelData
+                    width: letters.width; height: letters.height / letters.all.length
+                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                    text: modelData
+                    color: strip.pressed && letters.at === modelData ? win.amber : win.dim
+                    font.pixelSize: Math.max(9, Math.min(18, height * 0.95))
+                }
+            }
+            MouseArea {
+                id: strip
+                parent: letters.parent
+                x: letters.x; y: letters.y; width: letters.width; height: letters.height
+                visible: letters.visible
+                preventStealing: true
+                function jump(y) {
+                    letters.at = letters.all[Math.max(0, Math.min(letters.all.length - 1, Math.floor(y / height * letters.all.length)))]
+                    list.positionViewAtIndex(win.backend.rowOfLetter(letters.at), ListView.Beginning)
+                }
+                onPressed: mouse => jump(mouse.y)
+                onPositionChanged: mouse => jump(mouse.y)
+            }
+        }
         }
 
         Rectangle {     // player
@@ -173,6 +234,12 @@ Window {
             }
         }
 
+    }
+
+    Text {     // the letter under the finger, large
+        anchors.centerIn: parent
+        visible: strip.pressed
+        text: letters.at; color: win.amber; font.pixelSize: 180; font.bold: true
     }
 
     Rectangle {

@@ -4,7 +4,8 @@ Search a big library of drumless songs and play along. Made for an old tablet ne
 screen, headphones by cable); the same app runs on a laptop.
 
 - One search box: `rock`, `linkin park` or part of a title. Accents, `AC/DC` / `acdc` and small typos don't matter.
-- Favourites and recently played songs when the box is empty.
+- The whole library as a list, with letters down the side to jump by band; favourites and recently played songs.
+- A random song from whatever list is on screen: the Tab key or the button.
 - Works by touch or keyboard: type any time to search, arrows + Enter to pick, Space to pause, Esc to clear.
 - Plays from its own storage, so it works offline.
 

@@ -52,7 +52,7 @@ class Backend(QObject):
         self.library, self.state, self.root = library, state, root
         self.model = SongModel(self)
         self.model.favourites = state.favourites()
-        self._query, self._heading, self._song = "", "", None
+        self._query, self._heading, self._song, self._tab = "", "", None, "all"
         self.output = QAudioOutput(self)
         self.output.setVolume(float(state.get("volume", "0.8")))
         self.player = QMediaPlayer(self)
@@ -90,21 +90,39 @@ class Backend(QObject):
             if self.library.corrected:
                 self._heading += f" for “{self.library.corrected}”"
         else:
-            songs = self._home()
+            songs = getattr(self, f"_{self._tab}")()
+            self._heading = f"{len(songs)} song" + ("" if len(songs) == 1 else "s")
         self.model.show(songs)
         self.listChanged.emit()
 
-    def _home(self):
-        """Favourites, then recently played; everything when there is neither yet."""
-        by_key, favourites = self.library.by_key, self.model.favourites
-        songs = [s for s in self.library.songs if s.key in favourites]
-        recent = [by_key[k] for k in self.state.recent() if k in by_key and k not in favourites]
-        if songs or recent:
-            self._heading = " and ".join((["Favourites"] if songs else []) + (["recently played"] if recent else []))
-            self._heading = self._heading[0].upper() + self._heading[1:]
-            return songs + recent
-        self._heading = f"All {len(self.library.songs)} songs" if self.library.songs else "No songs on this device yet"
+    def _all(self):
         return self.library.songs
+
+    def _favourites(self):
+        return [s for s in self.library.songs if s.key in self.model.favourites]
+
+    def _recent(self):
+        by_key = self.library.by_key
+        return [by_key[k] for k in self.state.recent() if k in by_key]
+
+    @Property(str, notify=listChanged)
+    def tab(self):
+        return self._tab
+
+    @Slot(str)
+    def openTab(self, name):
+        """all | favourites | recent: the list shown while the search box is empty."""
+        if name in ("all", "favourites", "recent"):
+            self._tab, self._query = name, ""
+            self.refresh()
+
+    @Slot(str, result=int)
+    def rowOfLetter(self, letter):
+        """The first row of the whole library whose band starts with this letter or a later one ('#': the top)."""
+        if letter == "#":
+            return 0
+        songs = self.library.songs
+        return next((n for n, s in enumerate(songs) if s.names[0][:1] >= letter.lower()), max(len(songs) - 1, 0))
 
     @Slot(str)
     def toggleFavourite(self, key):
@@ -129,9 +147,14 @@ class Backend(QObject):
 
     @Slot()
     def playRandom(self):
-        """A random song from the list on screen."""
-        if self.model.songs:
-            self.play(random.choice(self.model.songs).key)
+        """A random song from the list on screen: not the current one, and only one that is on this device."""
+        songs = [s for s in self.model.songs if s.key != self.key]
+        random.shuffle(songs)
+        for song in songs:
+            if song_path(self.root, song.key):
+                self.play(song.key)
+                return
+        self.message.emit("No other song from this list is on this device")
 
     @Slot()
     def toggle(self):

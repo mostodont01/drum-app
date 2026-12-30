@@ -46,7 +46,7 @@ def titles(backend):
 
 
 def test_type_search_and_play(qtbot, window, backend):
-    assert backend.heading == "All 7 songs"
+    assert backend.heading == "7 songs"
     for letter in "linkin numb":
         QTest.keyClick(window, letter)
     assert titles(backend) == {"Numb"} and backend.heading == "1 song"
@@ -84,13 +84,44 @@ def test_playing_pausing_and_the_end(qtbot, window, backend):
     qtbot.waitUntil(lambda: backend.playing, timeout=5000)
 
 
-def test_home_shows_favourites_then_recent(backend):
+def test_tabs(qtbot, window, backend):
     backend.play("Beyoncé - Halo")
     backend.toggleFavourite("Linkin Park - Faint")
-    backend.search("x")
-    backend.search("")
-    assert [s.title for s in backend.model.songs] == ["Faint", "Halo"]
-    assert backend.heading == "Favourites and recently played"
+    for letter in "queen":
+        QTest.keyClick(window, letter)
+    click(window, "tab_favourites")
+    assert titles(backend) == {"Faint"} and backend.query == "" and window.findChild(QObject, "searchBox").property("text") == ""
+    click(window, "tab_recent")
+    assert titles(backend) == {"Halo"}
+    click(window, "tab_all")
+    assert len(titles(backend)) == 7 and backend.heading == "7 songs"
+
+
+def test_random_key_plays_something_from_the_list(window, backend):
+    for letter in "linkin":
+        QTest.keyClick(window, letter)
+    played = []
+    for _ in range(4):
+        QTest.keyClick(window, Qt.Key_Tab)
+        played.append(backend.title)
+    assert played in (["Faint", "Numb"] * 2, ["Numb", "Faint"] * 2)  # never the same one twice in a row
+    assert backend.query == "linkin"
+
+
+def test_random_skips_songs_that_are_not_here(backend, originals, tmp_path):
+    (tmp_path / "songs").mkdir()
+    (tmp_path / "songs" / "Beyoncé - Halo.flac").write_bytes((originals / "Beyoncé - Halo.flac").read_bytes())
+    backend.root = tmp_path / "songs"
+    backend.playRandom()
+    assert backend.title == "Halo"
+
+
+def test_letters(backend):
+    artists = [s.artist for s in backend.library.songs]
+    assert artists[backend.rowOfLetter("#")] == "AC/DC"
+    assert artists[backend.rowOfLetter("L")] == "Linkin Park"
+    assert artists[backend.rowOfLetter("M")] == "Queen"
+    assert backend.rowOfLetter("Z") == 6
 
 
 def test_missing_song_shows_a_message(qtbot, backend, tmp_path):
