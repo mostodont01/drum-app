@@ -1,0 +1,100 @@
+import pytest
+from PySide6.QtCore import QObject, QPoint, QPointF, Qt
+from PySide6.QtTest import QTest
+
+from drumapp.app.backend import Backend
+from drumapp.app.main import create_engine
+from drumapp.library import State
+
+
+@pytest.fixture
+def backend(qapp, library, originals, tmp_path):
+    b = Backend(library, State(tmp_path / "state.db"), originals)
+    b.output.setMuted(True)
+    yield b
+    b.player.stop()
+
+
+@pytest.fixture
+def window(qtbot, backend):
+    warnings = []
+    engine = create_engine(backend)
+    engine.warnings.connect(lambda w: warnings.extend(x.toString() for x in w))
+    win = engine.rootObjects()[0]
+    qtbot.waitUntil(win.isExposed)
+    yield win
+    win.close()
+    engine.deleteLater()
+    assert not warnings
+
+
+def find(item, name):
+    """Also finds items made by a Repeater, which findChild doesn't."""
+    if item.objectName() == name and item.isVisible():
+        return item
+    return next((hit for child in item.childItems() if (hit := find(child, name))), None)
+
+
+def click(window, name):
+    item = find(window.contentItem(), name)
+    centre = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+    QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, QPoint(int(centre.x()), int(centre.y())))
+
+
+def titles(backend):
+    return {s.title for s in backend.model.songs}
+
+
+def test_type_search_and_play(qtbot, window, backend):
+    assert backend.heading == "All 7 songs"
+    for letter in "linkin numb":
+        QTest.keyClick(window, letter)
+    assert titles(backend) == {"Numb"} and backend.heading == "1 song"
+    QTest.keyClick(window, Qt.Key_Return)
+    assert backend.title == "Numb"
+    qtbot.waitUntil(lambda: backend.duration > 1900, timeout=5000)
+    assert window.findChild(QObject, "nowPlaying").property("text") == "Numb"
+
+
+def test_on_screen_keyboard(qtbot, window, backend):
+    window.setProperty("typing", True)
+    qtbot.wait(100)
+    for key in ("key_h", "key_a", "key_l", "key_x", "key_erase", "key_o"):
+        click(window, key)
+    assert backend.query == "halo" and titles(backend) == {"Halo"}
+    click(window, "key_hide")
+    assert not window.property("typing")
+
+
+def test_playing_pausing_and_the_end(qtbot, window, backend):
+    backend.play("Beyoncé - Halo")
+    qtbot.waitUntil(lambda: backend.playing, timeout=5000)
+    qtbot.wait(100)
+    click(window, "playPause")
+    assert not backend.playing
+    click(window, "playPause")
+    assert backend.playing
+    qtbot.waitUntil(lambda: not backend.playing, timeout=8000)
+    backend.toggle()  # plays again after the end
+    qtbot.waitUntil(lambda: backend.playing, timeout=5000)
+
+
+def test_home_shows_favourites_then_recent(backend):
+    backend.play("Beyoncé - Halo")
+    backend.toggleFavourite("Linkin Park - Faint")
+    backend.search("x")
+    backend.search("")
+    assert [s.title for s in backend.model.songs] == ["Faint", "Halo"]
+    assert backend.heading == "Favourites and recently played"
+
+
+def test_missing_song_shows_a_message(qtbot, backend, tmp_path):
+    backend.root = tmp_path
+    with qtbot.waitSignal(backend.message):
+        backend.play("Beyoncé - Halo")
+    assert backend.key == ""
+
+
+def test_volume_is_remembered(backend):
+    backend.volume = 0.3
+    assert float(backend.state.get("volume", "1")) == 0.3

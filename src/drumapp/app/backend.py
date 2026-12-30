@@ -1,0 +1,189 @@
+"""The bridge between QML and the library: search results, playback, favourites."""
+import random
+from typing import ClassVar
+
+from PySide6.QtCore import Property, QAbstractListModel, QModelIndex, QObject, Qt, QUrl, Signal, Slot
+from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+
+from ..library import song_path
+
+
+class SongModel(QAbstractListModel):
+    ROLES: ClassVar = {Qt.UserRole + n: name.encode() for n, name in
+             enumerate(["key", "title", "artist", "genre", "bpm", "length", "favourite"], 1)}
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.songs, self.favourites = [], set()
+
+    def roleNames(self):
+        return self.ROLES
+
+    def rowCount(self, parent=QModelIndex()):  # noqa: B008
+        return 0 if parent.isValid() else len(self.songs)
+
+    def data(self, index, role=Qt.DisplayRole):
+        if not index.isValid() or role not in self.ROLES:
+            return None
+        song, name = self.songs[index.row()], self.ROLES[role].decode()
+        return song.key in self.favourites if name == "favourite" else getattr(song, name)
+
+    def show(self, songs):
+        self.beginResetModel()
+        self.songs = songs
+        self.endResetModel()
+
+    def refresh(self):
+        if self.songs:
+            self.dataChanged.emit(self.index(0), self.index(len(self.songs) - 1))
+
+
+class Backend(QObject):
+    listChanged = Signal()
+    songChanged = Signal()
+    playingChanged = Signal()
+    positionChanged = Signal()
+    durationChanged = Signal()
+    volumeChanged = Signal()
+    message = Signal(str)
+
+    def __init__(self, library, state, root, parent=None):
+        super().__init__(parent)
+        self.library, self.state, self.root = library, state, root
+        self.model = SongModel(self)
+        self.model.favourites = state.favourites()
+        self._query, self._heading, self._song = "", "", None
+        self.output = QAudioOutput(self)
+        self.output.setVolume(float(state.get("volume", "0.8")))
+        self.player = QMediaPlayer(self)
+        self.player.setAudioOutput(self.output)
+        self.player.playbackStateChanged.connect(self.playingChanged)
+        self.player.positionChanged.connect(self.positionChanged)
+        self.player.durationChanged.connect(self.durationChanged)
+        self.player.errorOccurred.connect(lambda _, text: self.message.emit(f"Can't play this song: {text}"))
+        self.refresh()
+
+    # --- the list
+    @Property(QObject, constant=True)
+    def songs(self):
+        return self.model
+
+    @Property(str, notify=listChanged)
+    def heading(self):
+        return self._heading
+
+    @Property(str, notify=listChanged)
+    def query(self):
+        return self._query
+
+    @Slot(str)
+    def search(self, text):
+        if text != self._query:
+            self._query = text
+            self.refresh()
+
+    @Slot()
+    def refresh(self):
+        if self._query.strip():
+            songs = self.library.search(self._query)
+            self._heading = f"{len(songs)} song" + ("" if len(songs) == 1 else "s")
+        else:
+            songs = self._home()
+        self.model.show(songs)
+        self.listChanged.emit()
+
+    def _home(self):
+        """Favourites, then recently played; everything when there is neither yet."""
+        by_key, favourites = self.library.by_key, self.model.favourites
+        songs = [s for s in self.library.songs if s.key in favourites]
+        recent = [by_key[k] for k in self.state.recent() if k in by_key and k not in favourites]
+        if songs or recent:
+            self._heading = " and ".join((["Favourites"] if songs else []) + (["recently played"] if recent else []))
+            self._heading = self._heading[0].upper() + self._heading[1:]
+            return songs + recent
+        self._heading = f"All {len(self.library.songs)} songs" if self.library.songs else "No songs on this device yet"
+        return self.library.songs
+
+    @Slot(str)
+    def toggleFavourite(self, key):
+        self.state.toggle_favourite(key)
+        self.model.favourites = self.state.favourites()
+        self.model.refresh()
+        self.songChanged.emit()
+
+    # --- playback
+    @Slot(str)
+    def play(self, key):
+        song = self.library.by_key.get(key)
+        path = song and song_path(self.root, key)
+        if not path:
+            self.message.emit("This song isn't on this device")
+            return
+        self._song = song
+        self.player.setSource(QUrl.fromLocalFile(str(path)))
+        self.player.play()
+        self.state.played(key)
+        self.songChanged.emit()
+
+    @Slot()
+    def playRandom(self):
+        """A random song from the list on screen."""
+        if self.model.songs:
+            self.play(random.choice(self.model.songs).key)
+
+    @Slot()
+    def toggle(self):
+        if self.playing:
+            self.player.pause()
+        elif self._song:
+            self.player.play()
+
+    @Slot()
+    def restart(self):
+        self.player.setPosition(0)
+
+    @Slot(int)
+    def seek(self, ms):
+        self.player.setPosition(max(0, min(ms, self.duration)))
+
+    @Property(bool, notify=playingChanged)
+    def playing(self):
+        return self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+
+    @Property(int, notify=positionChanged)
+    def position(self):
+        return self.player.position()
+
+    @Property(int, notify=durationChanged)
+    def duration(self):
+        return self.player.duration()
+
+    def _volume(self):
+        return self.output.volume()
+
+    def _set_volume(self, value):
+        self.output.setVolume(value)
+        self.state.set("volume", round(value, 3))
+        self.volumeChanged.emit()
+
+    volume = Property(float, _volume, _set_volume, notify=volumeChanged)
+
+    @Property(str, notify=songChanged)
+    def key(self):
+        return self._song.key if self._song else ""
+
+    @Property(str, notify=songChanged)
+    def title(self):
+        return self._song.title if self._song else ""
+
+    @Property(str, notify=songChanged)
+    def artist(self):
+        return self._song.artist if self._song else ""
+
+    @Property(int, notify=songChanged)
+    def bpm(self):
+        return self._song.bpm if self._song else 0
+
+    @Property(bool, notify=songChanged)
+    def favourite(self):
+        return bool(self._song) and self._song.key in self.model.favourites

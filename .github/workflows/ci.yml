@@ -1,0 +1,32 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env: { QT_QPA_PLATFORM: offscreen }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: sudo apt-get update -q && sudo apt-get install -qy libegl1 libgl1 libpulse0 libxkbcommon0 libdbus-1-3 libfontconfig1
+      - run: uv sync --all-extras
+      - run: uv run ruff check .
+      - run: uv run pytest -q
+      - run: shellcheck tablet/install.sh
+  tablet:   # the real thing: Debian 13 with its own PySide6, as on the tablet
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - run: apt-get update -q && apt-get install -qy git ca-certificates curl
+      - uses: actions/checkout@v4
+      - name: Install, twice (the second run is an update)
+        run: |
+          useradd -m -u 1000 otos
+          git clone -q --bare . /tmp/app.git && git -C /tmp/app.git branch -f main HEAD && chown -R otos: /tmp/app.git
+          REPO=file:///tmp/app.git sh tablet/install.sh
+          REPO=file:///tmp/app.git sh tablet/install.sh
+      - name: The window opens and stays open
+        run: |
+          set +e
+          runuser -u otos -- env HOME=/home/otos QT_QPA_PLATFORM=offscreen timeout 8 /home/otos/.local/bin/drumapp gui --fullscreen > /tmp/log 2>&1
+          code=$?; cat /tmp/log
+          test $code = 0 -o $code = 124 && ! grep -E "Error|not installed|unavailable" /tmp/log

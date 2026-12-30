@@ -40,7 +40,7 @@ def encode(source, dest, bitrate, tmp):
     dest.parent.mkdir(parents=True, exist_ok=True)
     fd, local = tempfile.mkstemp(suffix=source.suffix, dir=tmp)
     os.close(fd)
-    part = dest.with_name(f".{dest.name}.part")
+    part = dest.with_name(f"{dest.name}.part")
     try:
         fetch(source, Path(local))
         run = subprocess.run([ffmpeg(), "-nostdin", "-y", "-v", "error", "-xerror", "-threads", "1", "-i", local,
@@ -77,6 +77,6 @@ def prepare(source, dest, bitrate="112k", workers=4, progress=None):
 
 def sync_commands(library, index, host):
     """The rsync runs that bring a tablet up to date: new songs first, then the index."""
-    ssh = ["rsync", "-rt", "--partial", "--info=progress2", "--exclude=.*"]
+    ssh = ["rsync", "-rt", "--partial", "--info=progress2", "--exclude=*.part"]
     return [ssh + [f"{Path(library)}/", f"{host}:drum-library/"],
             ["rsync", "-t", "--mkpath", str(index), f"{host}:.local/share/drumapp/index.db"]]

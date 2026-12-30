@@ -1,0 +1,181 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Window
+
+Window {
+    id: win
+    required property QtObject backend
+    property bool kiosk: false
+    property bool typing: false
+    readonly property color amber: "#e8a33d"
+    readonly property color ink: "#f3efe6"
+    readonly property color dim: "#a79f8f"
+
+    width: 1280; height: 800
+    minimumWidth: 640; minimumHeight: 480
+    title: "Drum app"
+    color: "#171512"
+    visible: true
+    visibility: kiosk ? Window.FullScreen : Window.Windowed
+
+    function clock(ms) {
+        const s = Math.max(0, Math.floor(ms / 1000))
+        return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0")
+    }
+    function choose(key) { typing = false; list.forceActiveFocus(); backend.play(key) }
+
+    Shortcut { sequence: "Ctrl+F"; onActivated: { box.forceActiveFocus(); box.selectAll() } }
+    Shortcut { sequence: "Escape"; onActivated: { box.clear(); box.forceActiveFocus() } }
+    Shortcut { sequence: "Space"; enabled: !box.activeFocus; onActivated: win.backend.toggle() }
+
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 0
+
+        Rectangle {     // search
+            Layout.fillWidth: true
+            Layout.margins: 16
+            implicitHeight: 72
+            radius: 12
+            color: "#24211c"
+            border.width: 2
+            border.color: box.activeFocus ? win.amber : "#3a362e"
+            TextInput {
+                id: box
+                objectName: "searchBox"
+                anchors { left: parent.left; right: clear.left; leftMargin: 22; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                color: win.ink; font.pixelSize: 30; clip: true
+                selectionColor: win.amber; selectedTextColor: "#171512"
+                focus: true
+                onTextChanged: { win.backend.search(text); list.positionViewAtBeginning() }
+                onAccepted: if (list.count) win.choose(win.backend.songs.data(win.backend.songs.index(0, 0), Qt.UserRole + 1))
+                Text { visible: !box.text; text: "Search a song, band or genre"; color: win.dim; font.pixelSize: 30 }
+            }
+            TapHandler { onTapped: { box.forceActiveFocus(); win.typing = win.kiosk } }
+            Key {
+                id: clear
+                objectName: "clear"
+                anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                implicitWidth: 56; implicitHeight: 56
+                visible: box.text; icon: "clear"; ink: win.dim
+                onTapped: { box.clear(); box.forceActiveFocus(); win.typing = win.kiosk }
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.bottomMargin: 8
+            Text { objectName: "heading"; Layout.fillWidth: true; text: win.backend.heading; color: win.dim; font.pixelSize: 20 }
+            Key { objectName: "random"; visible: list.count > 1; implicitWidth: 170; implicitHeight: 48; text: "Random song"; textSize: 20; onTapped: win.backend.playRandom() }
+        }
+
+        ListView {
+            id: list
+            objectName: "songList"
+            Layout.fillWidth: true; Layout.fillHeight: true
+            clip: true
+            model: win.backend.songs
+            reuseItems: true
+            onMovementStarted: win.typing = false
+            delegate: Rectangle {
+                id: row
+                required property string key
+                required property string title
+                required property string artist
+                required property string genre
+                required property int bpm
+                required property real length
+                required property bool favourite
+                readonly property bool current: key === win.backend.key
+                width: list.width; height: 76
+                color: tap.pressed ? "#2f2b24" : current ? "#26221b" : "transparent"
+                Rectangle { visible: row.current; width: 6; height: parent.height; color: win.amber }
+                MouseArea { id: tap; anchors.fill: parent; onClicked: win.choose(row.key) }
+                RowLayout {
+                    anchors { fill: parent; leftMargin: 24; rightMargin: 16 }
+                    spacing: 16
+                    ColumnLayout {
+                        Layout.fillWidth: true; spacing: 2
+                        Text { Layout.fillWidth: true; text: row.title; color: row.current ? win.amber : win.ink; font.pixelSize: 25; elide: Text.ElideRight; textFormat: Text.PlainText }
+                        Text { Layout.fillWidth: true; text: row.artist; color: win.dim; font.pixelSize: 18; elide: Text.ElideRight; textFormat: Text.PlainText }
+                    }
+                    Text { visible: win.width > 900; Layout.preferredWidth: 260; text: row.genre; color: win.dim; font.pixelSize: 18; elide: Text.ElideRight; textFormat: Text.PlainText }
+                    Text { Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight; text: row.bpm ? row.bpm + " BPM" : ""; color: win.dim; font.pixelSize: 18 }
+                    Text { Layout.preferredWidth: 56; horizontalAlignment: Text.AlignRight; text: win.clock(row.length * 1000); color: win.dim; font.pixelSize: 18 }
+                    Key { implicitWidth: 60; implicitHeight: 60; color: "transparent"; icon: "star"; ink: row.favourite ? win.amber : "#4a4438"; onTapped: win.backend.toggleFavourite(row.key) }
+                }
+            }
+            Text {
+                anchors.centerIn: parent
+                visible: !list.count
+                horizontalAlignment: Text.AlignHCenter
+                text: win.backend.query.trim() ? "Nothing found. Try the band's name or fewer words." : "Copy songs here from the laptop with: drumapp sync"
+                color: win.dim; font.pixelSize: 24
+            }
+        }
+
+        Rectangle {     // player
+            Layout.fillWidth: true
+            visible: win.backend.key !== "" && !win.typing
+            implicitHeight: 176
+            color: "#211e19"
+            ColumnLayout {
+                anchors { fill: parent; leftMargin: 24; rightMargin: 24; topMargin: 6; bottomMargin: 12 }
+                spacing: 0
+                RowLayout {
+                    spacing: 16
+                    Text { text: win.clock(seek.dragging ? seek.shown * win.backend.duration : win.backend.position); color: win.dim; font.pixelSize: 20; Layout.preferredWidth: 56 }
+                    Bar {
+                        id: seek
+                        objectName: "seek"
+                        Layout.fillWidth: true
+                        value: win.backend.duration ? win.backend.position / win.backend.duration : 0
+                        onReleased: value => win.backend.seek(value * win.backend.duration)
+                    }
+                    Text { text: win.clock(win.backend.duration); color: win.dim; font.pixelSize: 20; Layout.preferredWidth: 56; horizontalAlignment: Text.AlignRight }
+                }
+                RowLayout {
+                    Layout.fillHeight: true
+                    spacing: 16
+                    Key { objectName: "restart"; implicitWidth: 84; implicitHeight: 84; icon: "restart"; onTapped: win.backend.restart() }
+                    Key {
+                        objectName: "playPause"
+                        implicitWidth: 150; implicitHeight: 84
+                        color: win.amber; ink: "#171512"
+                        icon: win.backend.playing ? "pause" : "play"
+                        onTapped: win.backend.toggle()
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true; spacing: 2
+                        Text { objectName: "nowPlaying"; Layout.fillWidth: true; text: win.backend.title; color: win.ink; font.pixelSize: 28; elide: Text.ElideRight; textFormat: Text.PlainText }
+                        Text { Layout.fillWidth: true; text: win.backend.artist + (win.backend.bpm ? "  ·  " + win.backend.bpm + " BPM" : ""); color: win.dim; font.pixelSize: 20; elide: Text.ElideRight; textFormat: Text.PlainText }
+                    }
+                    Key { implicitWidth: 72; implicitHeight: 72; color: "transparent"; icon: "star"; ink: win.backend.favourite ? win.amber : "#4a4438"; onTapped: win.backend.toggleFavourite(win.backend.key) }
+                    Icon { name: "volume"; ink: win.dim; Layout.preferredWidth: 30; Layout.preferredHeight: 30 }
+                    Bar { objectName: "volume"; Layout.preferredWidth: win.width * 0.2; value: win.backend.volume; fill: win.dim; onMoved: value => win.backend.volume = value }
+                }
+            }
+        }
+
+        Keyboard {
+            objectName: "keyboard"
+            Layout.fillWidth: true
+            visible: win.typing
+            onTyped: text => box.insert(box.cursorPosition, text)
+            onErased: if (box.cursorPosition) box.remove(box.cursorPosition - 1, box.cursorPosition)
+            onHidden: win.typing = false
+        }
+    }
+
+    Rectangle {
+        id: toast
+        property alias text: toastText.text
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 200 }
+        width: Math.min(toastText.implicitWidth + 48, win.width - 48); height: toastText.implicitHeight + 28
+        radius: 12; color: "#7a2e1f"; visible: hide.running
+        Text { id: toastText; objectName: "toast"; anchors.centerIn: parent; width: Math.min(implicitWidth, win.width - 96); wrapMode: Text.Wrap; color: win.ink; font.pixelSize: 22; textFormat: Text.PlainText }
+        Timer { id: hide; interval: 5000 }
+        Connections { target: win.backend; function onMessage(text) { toast.text = text; hide.restart() } }
+    }
+}

@@ -97,9 +97,11 @@ def find_files(root):
     def walk(folder, prefix):
         with os.scandir(folder) as entries:
             for entry in entries:
-                if entry.name.startswith((".", "@", "#")):  # hidden and Synology's own folders
+                if entry.name.startswith("._"):  # macOS leftovers; a plain dot is fine (".38 Special")
                     continue
                 if entry.is_dir():
+                    if entry.name.startswith((".", "@", "#")):  # hidden and Synology's own folders
+                        continue
                     walk(entry.path, f"{prefix}{entry.name}/")
                     continue
                 stem, ext = os.path.splitext(entry.name)

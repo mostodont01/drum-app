@@ -2,7 +2,7 @@ import shutil
 
 import pytest
 
-from drumapp.library import Library, State, normalize, parse_name, song_path
+from drumapp.library import Library, State, find_files, normalize, parse_name, song_path
 
 
 def names(songs):
@@ -77,3 +77,11 @@ def test_state(tmp_path):
     assert st.recent() == ["a", "b"]
     st.set("volume", 0.5)
     assert State(tmp_path / "s.db").get("volume", "1") == "0.5"
+
+
+def test_names_starting_with_a_dot(tmp_path):
+    for name in (".38 Special - Hold On Loosely.flac", "._junk.flac", "a.opus.part"):
+        (tmp_path / name).touch()
+    (tmp_path / "@eaDir").mkdir()
+    (tmp_path / "@eaDir" / "x.flac").touch()
+    assert list(find_files(tmp_path)) == [".38 Special - Hold On Loosely.flac"]
