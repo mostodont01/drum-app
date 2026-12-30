@@ -24,6 +24,14 @@ def test_search(library, query, expected):
     assert set(names(library.search(query))) == expected
 
 
+def test_corrections_are_careful_and_visible(library):
+    assert library.search("beyond") == []
+    library.search("slayr")
+    assert library.corrected == "slayer"
+    library.search("slayer")
+    assert library.corrected == ""
+
+
 def test_genre_comes_before_title(library):
     found = names(library.search("rock"))
     assert set(found) == {"Back in Black", "Numb", "We Will Rock You"} and found[-1] == "We Will Rock You"

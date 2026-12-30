@@ -87,6 +87,8 @@ class Backend(QObject):
         if self._query.strip():
             songs = self.library.search(self._query)
             self._heading = f"{len(songs)} song" + ("" if len(songs) == 1 else "s")
+            if self.library.corrected:
+                self._heading += f" for “{self.library.corrected}”"
         else:
             songs = self._home()
         self.model.show(songs)

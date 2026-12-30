@@ -30,10 +30,12 @@ class Song:
     length: float = 0.0
     size: int = 0
     mtime: int = 0
+    # filled in by Library.load, so that a search doesn't have to normalize thousands of names
     words: str = field(default="", compare=False, repr=False)
+    names: tuple = field(default=(), compare=False, repr=False)
 
 
-COLUMNS = [f.name for f in fields(Song) if f.name != "words"]
+COLUMNS = [f.name for f in fields(Song) if f.name not in ("words", "names")]
 
 
 def normalize(text):
@@ -125,6 +127,7 @@ class Library:
         self.db.executescript(SCHEMA)
         self.songs = []
         self.by_key = {}
+        self.corrected = ""
         self.load()
 
     def load(self):
@@ -132,9 +135,11 @@ class Library:
         self.songs = [Song(*row) for row in self.db.execute(f"SELECT {', '.join(COLUMNS)} FROM songs")]
         for s in self.songs:
             s.genre = s.genre or extra.get(normalize(s.artist), "")
-            s.words = " ".join(["", normalize(f"{s.artist} {s.title} {s.album} {s.genre} {s.key}"),
-                                squash(s.artist), squash(s.title), ""])
-        self.songs.sort(key=lambda s: (normalize(s.artist), normalize(s.title)))
+            artist, title, genre, _ = parts = [normalize(x) for x in (s.artist, s.title, s.genre, s.album)]
+            joined = [p.replace(" ", "") for p in parts]
+            s.words = " ".join(["", *parts, normalize(s.key), *joined, ""])
+            s.names = (artist, title, f" {genre} ", joined[0])
+        self.songs.sort(key=lambda s: s.names[:2])
         self.by_key = {s.key: s for s in self.songs}
         self._vocabulary = None
 
@@ -160,7 +165,7 @@ class Library:
                 if isinstance(song, str):
                     errors.append(song)
                 else:
-                    self.db.execute(sql, astuple(song)[:-1])
+                    self.db.execute(sql, astuple(song)[:len(COLUMNS)])
                 if progress:
                     progress(n, len(todo))
                 if n % 200 == 0:
@@ -187,12 +192,14 @@ class Library:
         if self._vocabulary is None:
             self._vocabulary = {w for s in self.songs for w in s.words.split() if len(w) > 2}
         near = [w for w in self._vocabulary if abs(len(w) - len(word)) <= 2]
-        match = get_close_matches(word, near, 1, 0.75)
+        match = get_close_matches(word, near, 1, 0.75 if len(word) < 6 else 0.8)
         return match[0] if match else word
 
     def search(self, query):
-        """Songs that contain every word of the query (artist, title, album, genre), best matches first."""
-        words = normalize(query).split()
+        """Songs that contain every word of the query (artist, title, album, genre), best matches first.
+        `corrected` then holds the query that was really used when a typo was fixed, else ''."""
+        self.corrected = ""
+        words = [w for w in map(squash, query.split()) if w]
         if not words:
             return []
         hits = self._match(words)
@@ -200,13 +207,14 @@ class Library:
             fixed = [w if any(w in s.words for s in self.songs) else self._correct(w) for w in words]
             if fixed != words:
                 words, hits = fixed, self._match(fixed)
+                self.corrected = " ".join(fixed) if hits else ""
         text, joined = " ".join(words), "".join(words)
 
         def rank(s):
-            artist, title = normalize(s.artist), normalize(s.title)
-            if text in (artist, title) or joined == squash(s.artist):
+            artist, title, genre, joined_artist = s.names
+            if text in (artist, title) or joined == joined_artist:
                 return 0
-            if f" {text} " in f" {normalize(s.genre)} ":
+            if f" {text} " in genre:
                 return 1
             if f" {text} " in f" {artist} ":
                 return 2
