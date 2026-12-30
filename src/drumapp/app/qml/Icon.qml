@@ -10,6 +10,7 @@ Item {
         play: "M6 3 L21 12 L6 21 Z",
         pause: "M5 3 H10 V21 H5 Z M14 3 H19 V21 H14 Z",
         restart: "M4 4 H7 V20 H4 Z M20 4 V20 L8 12 Z",
+        next: "M4 4 L16 12 L4 20 Z M17 4 H20 V20 H17 Z",
         star: "M12 2 L15 9 L22 9.6 L16.6 14.3 L18.3 21.5 L12 17.6 L5.7 21.5 L7.4 14.3 L2 9.6 L9 9 Z",
         clear: "M5 3 L12 10 L19 3 L21 5 L14 12 L21 19 L19 21 L12 14 L5 21 L3 19 L10 12 L3 5 Z",
         volume: "M3 9 H8 L14 4 V20 L8 15 H3 Z M17 8 H19 V16 H17 Z",

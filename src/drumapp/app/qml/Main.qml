@@ -23,12 +23,24 @@ Window {
         return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0")
     }
     function openTab(name) { box.clear(); backend.openTab(name); list.positionViewAtBeginning(); list.currentIndex = -1 }
+    function randomSong() { list.forceActiveFocus(); backend.playRandom() }
+    // Space and the left / right arrows belong to the open song, except while a search is being typed.
+    function playerKey(event) {
+        if (!backend.key || (box.activeFocus && box.text) || (event.modifiers & (Qt.ControlModifier | Qt.AltModifier))) return false
+        if (event.key !== Qt.Key_Space && event.key !== Qt.Key_Left && event.key !== Qt.Key_Right) return false
+        if (!event.isAutoRepeat) {
+            if (event.key === Qt.Key_Space) backend.toggle()
+            else backend.skip(event.key === Qt.Key_Left ? -10 : 10)
+        }
+        return true
+    }
     function choose(key) { list.forceActiveFocus(); backend.play(key) }
 
     Shortcut { sequence: "Ctrl+F"; onActivated: { box.forceActiveFocus(); box.selectAll() } }
-    Shortcut { sequence: "Escape"; onActivated: { box.clear(); box.forceActiveFocus() } }
-    Shortcut { sequence: "Tab"; onActivated: win.backend.playRandom() }
-    Shortcut { sequence: "Space"; enabled: !box.activeFocus; onActivated: win.backend.toggle() }
+    // Esc closes the song first, then clears the search.
+    Shortcut { sequence: "Escape"; onActivated: { if (win.backend.key) win.backend.close(); else { box.clear(); box.forceActiveFocus() } } }
+    Shortcut { sequence: "Tab"; autoRepeat: false; onActivated: win.randomSong() }
+    Shortcut { sequence: "Ctrl+Right"; autoRepeat: false; onActivated: if (win.backend.key) win.backend.next() }
 
     ColumnLayout {
         anchors.fill: parent
@@ -50,6 +62,7 @@ Window {
                 selectionColor: win.amber; selectedTextColor: "#171512"
                 focus: true
                 Keys.onDownPressed: if (list.count) { list.currentIndex = 0; list.forceActiveFocus() }
+                Keys.onPressed: event => { event.accepted = win.playerKey(event) }
                 onTextChanged: { win.backend.search(text); list.positionViewAtBeginning() }
                 onAccepted: if (list.count) win.choose(win.backend.songs.data(win.backend.songs.index(0, 0), Qt.UserRole + 1))
                 Text { visible: !box.text; text: "Search a song, band or genre"; color: win.dim; font.pixelSize: 30 }
@@ -84,7 +97,7 @@ Window {
                 }
             }
             Text { objectName: "heading"; Layout.fillWidth: true; Layout.leftMargin: 10; text: win.backend.heading; color: win.dim; font.pixelSize: 20; elide: Text.ElideRight }
-            Key { objectName: "random"; visible: list.count > 1; implicitWidth: 230; implicitHeight: 52; text: "Random song (Tab)"; textSize: 20; onTapped: win.backend.playRandom() }
+            Key { objectName: "random"; visible: list.count > 1; implicitWidth: 230; implicitHeight: 52; text: "Random song (Tab)"; textSize: 20; onTapped: win.randomSong() }
         }
 
         RowLayout {
@@ -100,7 +113,9 @@ Window {
             keyNavigationEnabled: true
             // Arrows pick, Enter plays, and any letter starts a new search (Space is play / pause).
             Keys.onPressed: event => {
-                if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                if (win.playerKey(event)) {
+                    // done
+                } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                     if (currentItem) win.choose(currentItem.key)
                 } else if (event.key === Qt.Key_Up && currentIndex <= 0) {
                     box.forceActiveFocus()
@@ -157,33 +172,39 @@ Window {
                 color: win.dim; font.pixelSize: 24
             }
         }
-        Column {     // tap or slide along the letters to jump in the whole library
+        Item {     // the scroll bar of the whole library: tap or slide along the letters
             id: letters
             objectName: "letters"
             readonly property string all: "#ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-            property string at: ""
+            readonly property int topRow: visible ? Math.max(0, list.indexAt(10, list.contentY + 40)) : 0
+            readonly property string at: strip.pressed ? strip.letter : visible ? win.backend.letterOfRow(topRow) : ""
             visible: win.backend.tab === "all" && !win.backend.query.trim() && list.count > 30
-            Layout.fillHeight: true; Layout.preferredWidth: 56
-            Repeater {
-                model: letters.all.split("")
-                Text {
-                    required property string modelData
-                    width: letters.width; height: letters.height / letters.all.length
-                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                    text: modelData
-                    color: strip.pressed && letters.at === modelData ? win.amber : win.dim
-                    font.pixelSize: Math.max(9, Math.min(18, height * 0.95))
+            Layout.fillHeight: true; Layout.preferredWidth: 72
+            Rectangle { anchors.fill: parent; anchors.margins: 4; radius: 10; color: strip.pressed ? "#2f2b24" : "#211e19" }
+            Column {
+                anchors.fill: parent
+                Repeater {
+                    model: letters.all.split("")
+                    Text {
+                        required property string modelData
+                        width: letters.width; height: letters.height / letters.all.length
+                        horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                        text: modelData
+                        color: letters.at === modelData ? win.amber : win.dim
+                        font.bold: letters.at === modelData
+                        font.pixelSize: Math.max(9, Math.min(18, height * 0.95))
+                    }
                 }
             }
             MouseArea {
                 id: strip
-                parent: letters.parent
-                x: letters.x; y: letters.y; width: letters.width; height: letters.height
-                visible: letters.visible
+                property string letter: ""
+                anchors.fill: parent
                 preventStealing: true
                 function jump(y) {
-                    letters.at = letters.all[Math.max(0, Math.min(letters.all.length - 1, Math.floor(y / height * letters.all.length)))]
-                    list.positionViewAtIndex(win.backend.rowOfLetter(letters.at), ListView.Beginning)
+                    letter = letters.all[Math.max(0, Math.min(letters.all.length - 1, Math.floor(y / height * letters.all.length)))]
+                    list.cancelFlick()
+                    list.positionViewAtIndex(win.backend.rowOfLetter(letter), ListView.Beginning)
                 }
                 onPressed: mouse => jump(mouse.y)
                 onPositionChanged: mouse => jump(mouse.y)
@@ -222,6 +243,7 @@ Window {
                         icon: win.backend.playing ? "pause" : "play"
                         onTapped: win.backend.toggle()
                     }
+                    Key { objectName: "next"; implicitWidth: 84; implicitHeight: 84; icon: "next"; onTapped: win.backend.next() }
                     ColumnLayout {
                         Layout.fillWidth: true; spacing: 2
                         Text { objectName: "nowPlaying"; Layout.fillWidth: true; text: win.backend.title; color: win.ink; font.pixelSize: 28; elide: Text.ElideRight; textFormat: Text.PlainText }
@@ -230,6 +252,7 @@ Window {
                     Key { implicitWidth: 72; implicitHeight: 72; color: "transparent"; icon: "star"; ink: win.backend.favourite ? win.amber : "#4a4438"; onTapped: win.backend.toggleFavourite(win.backend.key) }
                     Icon { name: "volume"; ink: win.dim; Layout.preferredWidth: 30; Layout.preferredHeight: 30 }
                     Bar { objectName: "volume"; Layout.preferredWidth: win.width * 0.2; value: win.backend.volume; fill: win.dim; onMoved: value => win.backend.volume = value }
+                    Key { objectName: "close"; implicitWidth: 72; implicitHeight: 72; icon: "clear"; ink: win.dim; onTapped: win.backend.close() }
                 }
             }
         }
@@ -239,7 +262,7 @@ Window {
     Text {     // the letter under the finger, large
         anchors.centerIn: parent
         visible: strip.pressed
-        text: letters.at; color: win.amber; font.pixelSize: 180; font.bold: true
+        text: strip.letter; color: win.amber; font.pixelSize: 180; font.bold: true
     }
 
     Rectangle {

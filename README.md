@@ -5,8 +5,9 @@ screen, headphones by cable); the same app runs on a laptop.
 
 - One search box: `rock`, `linkin park` or part of a title. Accents, `AC/DC` / `acdc` and small typos don't matter.
 - The whole library as a list, with letters down the side to jump by band; favourites and recently played songs.
-- A random song from whatever list is on screen: the Tab key or the button.
-- Works by touch or keyboard: type any time to search, arrows + Enter to pick, Space to pause, Esc to clear.
+- A random song from whatever list is on screen: the Tab key or the button. When it ends, another one follows.
+- Works by touch or keyboard: type any time to search, arrows + Enter to pick, Space to pause, left / right to skip 10 s, Ctrl+Right for the
+  next song, Esc to close the song (again: clear the search).
 - Plays from its own storage, so it works offline.
 
 ## Use

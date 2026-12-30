@@ -1,10 +1,12 @@
+from types import SimpleNamespace
+
 import pytest
 from PySide6.QtCore import QObject, QPoint, QPointF, Qt
 from PySide6.QtTest import QTest
 
 from drumapp.app.backend import Backend
 from drumapp.app.main import create_engine
-from drumapp.library import State
+from drumapp.library import Song, State
 
 
 @pytest.fixture
@@ -114,6 +116,68 @@ def test_random_skips_songs_that_are_not_here(backend, originals, tmp_path):
     backend.root = tmp_path / "songs"
     backend.playRandom()
     assert backend.title == "Halo"
+
+
+def test_random_goes_on_until_closed(qtbot, window, backend):
+    for letter in "linkin":
+        QTest.keyClick(window, letter)
+    QTest.keyClick(window, Qt.Key_Tab)
+    first = backend.title
+    qtbot.waitUntil(lambda: backend.title != first, timeout=8000)  # the end of the song starts the other one
+    assert {first, backend.title} == {"Faint", "Numb"}
+    click(window, "next")
+    assert backend.title == first
+    QTest.keyClick(window, Qt.Key_Escape)
+    assert backend.key == "" and not backend.playing and backend.query == "linkin"
+    QTest.keyClick(window, Qt.Key_Escape)
+    assert backend.query == ""
+
+
+def test_next_follows_the_list(window, backend):
+    songs = backend.model.songs
+    backend.play(songs[0].key)
+    click(window, "next")
+    assert backend.key == songs[1].key
+    click(window, "close")
+    assert backend.key == ""
+
+
+def test_space_and_arrows_with_the_search_box_focused(qtbot, window, backend):
+    backend.play("Beyoncé - Halo")
+    qtbot.waitUntil(lambda: backend.playing and backend.duration > 0, timeout=5000)
+    skipped = []
+    backend.seek = skipped.append
+    QTest.keyClick(window, Qt.Key_Right)
+    QTest.keyClick(window, Qt.Key_Left)
+    assert skipped[0] >= 10000 and skipped[1] < 0
+    QTest.keyClick(window, Qt.Key_Space)
+    assert not backend.playing and backend.query == ""
+    for letter in "a b":  # a search being typed keeps its spaces
+        QTest.keyClick(window, letter)
+    assert backend.query == "a b" and not backend.playing
+
+
+def test_letter_strip_scrolls(qtbot, tmp_path, qapp):
+    songs = [Song(key=f"{c}{n} - x", title="x", artist=f"{c}{n}", names=(f"{c}{n}".lower(),)) for c in "ABCDEFGHIJ" for n in range(10)]
+    library = SimpleNamespace(corrected="", songs=songs, by_key={s.key: s for s in songs})
+    backend = Backend(library, State(tmp_path / "many.db"), tmp_path)
+    engine = create_engine(backend)
+    win = engine.rootObjects()[0]
+    qtbot.waitUntil(win.isExposed)
+    songs, strip = win.findChild(QObject, "songList"), win.findChild(QObject, "letters")
+
+    def spot(letter):
+        at = strip.mapToScene(QPointF(strip.width() / 2, strip.height() * (" ABCDEFGHIJ".index(letter) + 0.5) / 27))
+        return QPoint(int(at.x()), int(at.y()))
+
+    QTest.mousePress(win, Qt.LeftButton, Qt.NoModifier, spot("C"))
+    assert songs.property("contentY") == 20 * 76
+    QTest.mouseMove(win, spot("E"))
+    qtbot.waitUntil(lambda: songs.property("contentY") == 40 * 76)
+    QTest.mouseRelease(win, Qt.LeftButton, Qt.NoModifier, spot("E"))
+    assert strip.property("at") == "E"
+    win.close()
+    engine.deleteLater()
 
 
 def test_letters(backend):
