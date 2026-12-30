@@ -77,6 +77,6 @@ def prepare(source, dest, bitrate="112k", workers=4, progress=None):
 
 def sync_commands(library, index, host):
     """The rsync runs that bring a tablet up to date: new songs first, then the index."""
-    ssh = ["rsync", "-rt", "--partial", "--info=progress2", "--exclude=*.part"]
+    ssh = ["rsync", "-rt", "--timeout=60", "--info=progress2", "--exclude=*.part"]
     return [ssh + [f"{Path(library)}/", f"{host}:drum-library/"],
             ["rsync", "-t", "--mkpath", str(index), f"{host}:.local/share/drumapp/index.db"]]
