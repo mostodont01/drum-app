@@ -1,4 +1,5 @@
 import shutil
+import urllib.error
 
 import pytest
 
@@ -52,7 +53,25 @@ def test_sync_never_deletes_and_leaves_state_alone(tmp_path):
     assert "--delete" not in songs and index[-1].endswith("index.db")
 
 
+def test_genres_retry_when_busy():
+    calls = []
+
+    def busy(artist):
+        calls.append(artist)
+        if len(calls) < 3:
+            raise urllib.error.HTTPError("", 503, "busy", {}, None)
+        return {}
+    assert genres.patiently(busy, "x", wait=0) == {}
+
+
+def test_a_band_shares_its_genre(library):
+    assert library.by_key["Linkin Park - Faint"].genre == "alternative rock"
+    assert library.artists_without_genre() == {}
+
+
 def test_genres_fill_only_the_gaps(library):
+    library.db.execute("UPDATE songs SET genre = '' WHERE artist = 'Linkin Park'")
+    library.load()
     asked = []
 
     def get(artist):
@@ -61,7 +80,7 @@ def test_genres_fill_only_the_gaps(library):
                             {"name": "Linkin Park", "tags": [{"name": "american", "count": 9}, {"name": "nu metal", "count": 5}]}]}
     assert genres.fill(library, get=get, pause=0) == (1, 1)
     assert asked == ["Linkin Park"]
-    assert {s.title for s in library.search("nu metal")} == {"Faint"}
+    assert {s.title for s in library.search("nu metal")} == {"Faint", "Numb"}
     assert genres.fill(library, get=get, pause=0) == (0, 0)
 
 

@@ -30,13 +30,24 @@ def pick(artist, reply):
     return ""
 
 
+def patiently(get, artist, tries=6, wait=4):
+    """MusicBrainz answers 503 when it is busy: wait and ask again."""
+    for attempt in range(tries):
+        try:
+            return get(artist)
+        except urllib.error.HTTPError as e:
+            if e.code != 503 or attempt == tries - 1:
+                raise
+            time.sleep(wait * (attempt + 1))
+
+
 def fill(library, progress=None, get=fetch, pause=1.1):
     """Returns (artists found, artists asked). Failed requests are tried again on the next run."""
     todo = list(library.artists_without_genre().values())
     found = 0
     for n, artist in enumerate(todo, 1):
         try:
-            genre = pick(artist, get(artist))
+            genre = pick(artist, patiently(get, artist))
             library.set_artist_genre(artist, genre)
             found += bool(genre)
         except (urllib.error.URLError, TimeoutError, ValueError):

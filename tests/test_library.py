@@ -34,7 +34,7 @@ def test_corrections_are_careful_and_visible(library):
 
 def test_genre_comes_before_title(library):
     found = names(library.search("rock"))
-    assert set(found) == {"Back in Black", "Numb", "We Will Rock You"} and found[-1] == "We Will Rock You"
+    assert set(found) == {"Back in Black", "Faint", "Numb", "We Will Rock You"} and found[-1] == "We Will Rock You"
 
 
 def test_rescan_updates_and_removes(originals, tmp_path):

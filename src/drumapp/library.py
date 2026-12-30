@@ -6,6 +6,7 @@ import os
 import re
 import sqlite3
 import unicodedata
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import astuple, dataclass, field, fields
 from difflib import get_close_matches
@@ -133,8 +134,14 @@ class Library:
     def load(self):
         extra = dict(self.db.execute("SELECT artist, genre FROM artist_genres"))
         self.songs = [Song(*row) for row in self.db.execute(f"SELECT {', '.join(COLUMNS)} FROM songs")]
+        own = defaultdict(Counter)
         for s in self.songs:
-            s.genre = s.genre or extra.get(normalize(s.artist), "")
+            if s.genre and s.artist:
+                own[normalize(s.artist)][s.genre] += 1
+        for s in self.songs:
+            if not s.genre:  # the band's most common genre here, else the one looked up online
+                name = normalize(s.artist)
+                s.genre = own[name].most_common(1)[0][0] if name in own else extra.get(name, "")
             artist, title, genre, _ = parts = [normalize(x) for x in (s.artist, s.title, s.genre, s.album)]
             joined = [p.replace(" ", "") for p in parts]
             s.words = " ".join(["", *parts, normalize(s.key), *joined, ""])
